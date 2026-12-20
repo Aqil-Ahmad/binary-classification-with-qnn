@@ -52,15 +52,19 @@ class Scaler:
 
     @classmethod
     def fit(cls, X_train: np.ndarray, s: float) -> "Scaler":
+        """Fit min-max bounds on training features for target range [-s, s]."""
         return cls(X_train.min(axis=0), X_train.max(axis=0), float(s))
 
     def transform(self, X: np.ndarray) -> np.ndarray:
+        """Scale features to [-s, s], clipping unseen points outside train bounds."""
         unit = (np.asarray(X, dtype=float) - self.lo) / (self.hi - self.lo)
         return np.clip(2 * unit - 1, -1, 1) * self.s
 
     def to_dict(self) -> dict:
+        """Serialize scaler bounds and target angle range to JSON-safe dict."""
         return {"lo": self.lo.tolist(), "hi": self.hi.tolist(), "s": self.s}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Scaler":
+        """Reconstruct a fitted Scaler from a serialized dictionary."""
         return cls(np.array(d["lo"]), np.array(d["hi"]), d["s"])

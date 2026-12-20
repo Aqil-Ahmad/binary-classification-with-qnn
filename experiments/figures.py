@@ -8,7 +8,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
-from qnn.baselines import predict_from_weights
+from qiskit import ClassicalRegister
+
+from qnn.baselines import BASELINES, predict_from_weights
 from qnn.circuits import ModelConfig, build_circuit
 from qnn.data import DATASET_NAMES, Scaler, load_split, make_dataset
 from qnn.model import QNN
@@ -53,8 +55,15 @@ def datasets():
 
 
 def circuits():
-    style = {"backgroundcolor": "#ffffff", "displaycolor": {
-        "ry": ("#cce3fd", INK), "rz": ("#fde3d3", INK), "cx": ("#257de0", "#ffffff")}}
+    style = {
+        "backgroundcolor": "#ffffff",
+        "displaycolor": {
+            "ry": ("#cce3fd", INK),
+            "rz": ("#fde3d3", INK),
+            "cx": ("#257de0", "#ffffff"),
+            "measure": ("#2b3142", "#ffffff"),
+        },
+    }
     drawings = {
         "circuit_core": ModelConfig(2, 2, "linear"),
         "circuit_best": ModelConfig(4, 2, "linear"),
@@ -63,8 +72,10 @@ def circuits():
     }
     for name, cfg in drawings.items():
         qc, _, _ = build_circuit(cfg)
-        fig = qc.draw("mpl", style=style, fold=22, scale=0.8)
-        fig.savefig(FIGURES / f"{name}.png", dpi=200, bbox_inches="tight")
+        qc.add_register(ClassicalRegister(1, "c"))
+        qc.measure(0, 0)
+        fig = qc.draw("mpl", style=style, fold=24, scale=0.8)
+        fig.savefig(FIGURES / f"{name}.png", dpi=220, bbox_inches="tight")
         plt.close(fig)
 
 
@@ -78,11 +89,11 @@ def probability(entry, X_scaled):
 def boundaries():
     for name in DATASET_NAMES:
         split = load_split(name, 0)
-        entries = [e for e in MODELS[name] if e["id"] != "mlp2"]
+        entries = list(MODELS[name])
         lo, hi = split.X_train.min(0) - 0.2, split.X_train.max(0) + 0.2
         xx, yy = np.meshgrid(np.linspace(lo[0], hi[0], 180), np.linspace(lo[1], hi[1], 180))
         grid = np.c_[xx.ravel(), yy.ravel()]
-        fig, axes = plt.subplots(2, 3, figsize=(8.4, 5.6), sharex=True, sharey=True)
+        fig, axes = plt.subplots(2, 3, figsize=(8.6, 5.8), sharex=True, sharey=True)
         for ax, entry in zip(axes.flat, entries):
             p = probability(entry, Scaler.from_dict(entry["scaler"]).transform(grid))
             p = p.reshape(xx.shape)
@@ -94,6 +105,10 @@ def boundaries():
                            edgecolors="white", linewidths=0.4)
             ax.set_title(f"{entry['label']}\ntest accuracy {entry['test']['accuracy']:.1%}",
                          fontsize=8.5)
+        for ax in axes[1]:
+            ax.set_xlabel("$x_1$")
+        for ax in axes[:, 0]:
+            ax.set_ylabel("$x_2$")
         for ax in axes.flat[len(entries):]:
             ax.axis("off")
         fig.colorbar(mesh, ax=axes, shrink=0.6, label="p(class 1)")
@@ -106,14 +121,19 @@ def headline(name):
 
 def learning_curves():
     for name in DATASET_NAMES:
-        fig, axes = plt.subplots(1, 2, figsize=(7.4, 2.9))
+        fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.0))
+        epochs = np.arange(1, 201)
         for entry in headline(name):
             runs = [r for r in RUNS if r["dataset"] == name and r["model"] == entry["id"]]
             for ax, metric in zip(axes, ("loss", "acc")):
                 for split, style in (("train", "-"), ("val", "--")):
                     values = np.array([r["history"][f"{split}_{metric}"] for r in runs])
-                    ax.plot(values.mean(0), style, color=ROLE_COLOR[entry["role"]], linewidth=1.6,
+                    mean, std = values.mean(0), values.std(0)
+                    color = ROLE_COLOR[entry["role"]]
+                    ax.plot(epochs, mean, style, color=color, linewidth=1.6,
                             label=f"{entry['label']}, {split}")
+                    if split == "val":
+                        ax.fill_between(epochs, mean - std, mean + std, color=color, alpha=0.10)
         axes[0].set(title="Cross-entropy loss", xlabel="epoch")
         axes[1].set(title="Accuracy", xlabel="epoch")
         for ax in axes:
@@ -123,9 +143,9 @@ def learning_curves():
 
 
 def confusion():
-    fig, axes = plt.subplots(2, 5, figsize=(8, 4.3))
+    fig, axes = plt.subplots(2, 6, figsize=(9.6, 4.6))
     for row, name in enumerate(DATASET_NAMES):
-        entries = [e for e in MODELS[name] if e["id"] != "mlp2"]
+        entries = list(MODELS[name])
         for ax, entry in zip(axes[row], entries):
             m = np.array(SUMMARY["datasets"][name]["models"][entry["id"]]["confusion"])
             share = m / m.sum(1, keepdims=True)
@@ -134,15 +154,15 @@ def confusion():
             for i in range(2):
                 for j in range(2):
                     ax.text(j, i, f"{share[i, j]:.0%}", ha="center", va="center",
-                            color="white" if share[i, j] > 0.55 else INK)
+                            fontsize=8, color="white" if share[i, j] > 0.55 else INK)
             ax.set(xticks=[0, 1], yticks=[0, 1])
-            ax.set_title(entry["label"].replace(" (", "\n("), fontsize=7.5)
-        axes[row][0].set_ylabel(f"{name}\ntrue class")
+            ax.set_title(entry["label"].replace(" (", "\n("), fontsize=7.5, pad=6)
+        axes[row][0].set_ylabel(f"{name.capitalize()}\ntrue class")
         for ax in axes[row][len(entries):]:
             ax.axis("off")
     for ax in axes[1]:
         ax.set_xlabel("predicted")
-    fig.tight_layout(h_pad=2.4)
+    fig.tight_layout(h_pad=2.8, w_pad=0.8)
     save(fig, "confusion")
 
 
@@ -159,9 +179,10 @@ def layers():
     for ax, name in zip(axes, DATASET_NAMES):
         for offset, (label, key, color, marker) in enumerate(series):
             stats = np.array([accuracy(name, key.format(L)) for L in (1, 2, 3, 4)])
-            ax.errorbar(np.arange(1, 5) + 0.05 * (offset - 1), stats[:, 0], stats[:, 1],
+            upper = np.minimum(stats[:, 1], 1.0 - stats[:, 0])
+            ax.errorbar(np.arange(1, 5) + 0.05 * (offset - 1), stats[:, 0], [stats[:, 1], upper],
                         color=color, marker=marker, markersize=6, capsize=3, label=label)
-        ax.set(title=name.capitalize(), xlabel="layers", xticks=[1, 2, 3, 4])
+        ax.set(title=name.capitalize(), xlabel="layers", xticks=[1, 2, 3, 4], ylim=(0.48, 1.03))
         ax.grid(axis="y")
     axes[0].set_ylabel("test accuracy")
     axes[0].legend(loc="upper left", bbox_to_anchor=(0, -0.2), ncol=3)
@@ -238,10 +259,39 @@ def noise_figures():
     save(fig, "noise_signal")
 
 
+def params_comparison():
+    """Test accuracy versus trainable parameter count for QNN families and classical baselines."""
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.1), sharey=True)
+    q_groups = [
+        ("QNN 2q (linear)", [f"q2-L{L}-linear" for L in (1, 2, 3, 4)], SERIES[0], "o", "-"),
+        ("QNN 4q (linear)", [f"q4-L{L}-linear" for L in (1, 2, 3, 4)], SERIES[1], "s", "-"),
+        ("QNN 2q (re-upload)", [f"q2-L{L}-linear-reup" for L in (1, 2, 3, 4)], SERIES[2], "^", "-"),
+    ]
+    c_keys = ("logreg", "mlp2", "mlp4")
+    for ax, name in zip(axes, DATASET_NAMES):
+        for label, keys, color, marker, ls in q_groups:
+            xs = [SUMMARY["info"][k]["params"] for k in keys]
+            stats = np.array([accuracy(name, k) for k in keys])
+            upper = np.minimum(stats[:, 1], 1.0 - stats[:, 0])
+            ax.errorbar(xs, stats[:, 0], [stats[:, 1], upper], color=color, marker=marker,
+                        linestyle=ls, markersize=5.5, capsize=2.5, linewidth=1.6, label=label)
+        c_xs = [BASELINES[k][1] for k in c_keys]
+        c_stats = np.array([accuracy(name, k) for k in c_keys])
+        c_upper = np.minimum(c_stats[:, 1], 1.0 - c_stats[:, 0])
+        ax.errorbar(c_xs, c_stats[:, 0], [c_stats[:, 1], c_upper], color=INK, marker="D",
+                    linestyle="--", markersize=5.5, capsize=2.5, linewidth=1.5,
+                    label="Classical (LogReg / MLP)")
+        ax.set(title=name.capitalize(), xlabel="trainable parameters", xlim=(0, 36), ylim=(0.42, 1.03))
+        ax.grid(axis="y")
+    axes[0].set_ylabel("test accuracy")
+    axes[0].legend(loc="upper left", bbox_to_anchor=(0, -0.22), ncol=2, fontsize=8)
+    save(fig, "params_vs_acc")
+
+
 def main():
     FIGURES.mkdir(parents=True, exist_ok=True)
     for draw in (datasets, circuits, boundaries, learning_curves, confusion, layers,
-                 entanglement, noise_figures):
+                 entanglement, params_comparison, noise_figures):
         draw()
     print(f"Wrote {len(list(FIGURES.glob('*.png')))} figures to {FIGURES}")
 

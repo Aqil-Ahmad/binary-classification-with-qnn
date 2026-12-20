@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 from qiskit import QuantumCircuit
-from qiskit.quantum_info import Statevector
+from qiskit.quantum_info import Operator, SparsePauliOp, Statevector
 
-from qnn.circuits import ModelConfig, build_circuit, cnot_pairs
+from qnn.circuits import ModelConfig, build_circuit, circuit_resources, cnot_pairs
 from qnn.model import QNN, apply, cnot_matrix
 
 
@@ -44,12 +44,68 @@ def test_cnot_controlled_by_measured_qubit_changes_nothing(model, sample):
 
 
 @pytest.mark.parametrize("n", [2, 3, 4])
-def test_entanglement_patterns_point_towards_qubit_zero(n):
+def test_entanglement_patterns_cover_expected_edges(n):
     assert cnot_pairs(n, "none") == []
     assert len(cnot_pairs(n, "linear")) == n - 1
+    assert all(c > t for c, t in cnot_pairs(n, "linear"))
     assert len(cnot_pairs(n, "ring")) == n
-    assert len(cnot_pairs(n, "full")) == n * (n - 1) // 2
-    assert all(c > t for c, t in cnot_pairs(n, "full"))
+    full = cnot_pairs(n, "full")
+    assert len(full) == n * (n - 1) // 2
+    expected_pairs = {(i, j) for i in range(n) for j in range(i + 1, n)}
+    assert {tuple(sorted(edge)) for edge in full} == expected_pairs
+
+
+def test_four_qubit_full_entanglement_avoids_cnot_cancellation(rng):
+    """4-qubit full entanglement must not collapse to linear, reverse-linear, or ring."""
+    def block_unitary(pairs):
+        qc = QuantumCircuit(4)
+        for c, t in pairs:
+            qc.cx(c, t)
+        return Operator(qc).data
+
+    u_full = block_unitary(cnot_pairs(4, "full"))
+    for ref in (
+        cnot_pairs(4, "linear"),
+        [(i + 1, i) for i in range(3)],
+        cnot_pairs(4, "ring"),
+    ):
+        assert not np.allclose(u_full, block_unitary(ref))
+
+    # Every qubit's encoding angle must influence <Z_0> at L=2 for linear, ring, and full.
+    obs = SparsePauliOp("IIIZ")
+    theta = rng.uniform(-np.pi, np.pi, ModelConfig(4, 2, "full").n_params)
+    base = [0.3, 0.7, 1.1, 1.5]
+    for pattern in ("linear", "ring", "full"):
+        def eval_angles(angles):
+            qc = QuantumCircuit(4)
+            for q, a in enumerate(angles):
+                qc.ry(a, q)
+            k = 0
+            for _ in range(2):
+                for q in range(4):
+                    qc.ry(theta[k], q)
+                    qc.rz(theta[k + 1], q)
+                    k += 2
+                for c, t in cnot_pairs(4, pattern):
+                    qc.cx(c, t)
+            qc.ry(theta[k], 0)
+            return Statevector(qc).expectation_value(obs).real
+
+        e0 = eval_angles(base)
+        for q in range(4):
+            mod = list(base)
+            mod[q] += 1.2
+            assert abs(eval_angles(mod) - e0) > 1e-3
+
+    assert QNN(ModelConfig(4, 2, "full")).effective_params() > QNN(ModelConfig(4, 2, "linear")).effective_params()
+
+
+def test_circuit_resources_reports_logical_and_native_counts():
+    res = circuit_resources(ModelConfig(4, 2, "full"))
+    assert res["cnots"] == 12
+    assert res["transpiled_cnots"] == 12
+    assert res["depth"] > 0 and res["transpiled_depth"] >= res["depth"]
+    assert res["transpiled_gates"] >= res["transpiled_cnots"]
 
 
 def test_parameter_count():
@@ -79,3 +135,6 @@ def test_output_lies_in_the_predicted_fourier_space(n_qubits, n_functions, rng):
     z = model.expval(rng.uniform(-np.pi, np.pi, model.cfg.n_params), X)
     coef = np.linalg.lstsq(A, z, rcond=None)[0]
     assert np.allclose(A @ coef, z, atol=1e-10)
+    if n_qubits == 2:
+        # Tr(W^dagger Z_0 W) = 0 forbids a constant bias term for 2-qubit single encoding.
+        assert abs(coef[0]) < 1e-14

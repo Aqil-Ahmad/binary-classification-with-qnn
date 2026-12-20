@@ -12,10 +12,12 @@ def bce(p: np.ndarray, y: np.ndarray) -> float:
 
 
 def accuracy(p: np.ndarray, y: np.ndarray) -> float:
+    """Classification accuracy using the p > 0.5 decision threshold."""
     return float(np.mean((p > 0.5).astype(int) == y))
 
 
 def evaluate(p: np.ndarray, y: np.ndarray) -> dict:
+    """Compute held-out binary classification metrics and 2x2 confusion matrix."""
     pred = (p > 0.5).astype(int)
     return {
         "accuracy": accuracy(p, y),

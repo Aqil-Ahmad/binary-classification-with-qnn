@@ -5,9 +5,13 @@ from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
+import numpy as np
 import pytest
 
 import app
+from qnn.circuits import ModelConfig
+from qnn.data import Scaler
+from qnn.model import QNN
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +57,23 @@ def test_recalibration_recovers_from_biased_readout():
     model = app.SUMMARY["core"]
     args = ("circles", model, "readout_asymmetric", 0.3)
     assert app.surface(*args, True, 16)["accuracy"] > app.surface(*args, False, 16)["accuracy"] + 0.1
+
+
+@pytest.mark.parametrize("dataset", ["circles", "moons"])
+def test_saved_quantum_models_match_qiskit_statevector_estimator(dataset):
+    """Verify every saved trained quantum model directly against Qiskit StatevectorEstimator."""
+    split = app.SPLITS[dataset]
+    for entry in app.MODELS[dataset]:
+        if "config" not in entry:
+            continue
+        qnn = QNN(ModelConfig(**entry["config"]))
+        theta = np.array(entry["theta"])
+        X_test = Scaler.from_dict(entry["scaler"]).transform(split.X_test)
+        z_fast = qnn.expval(theta, X_test)
+        z_qiskit = qnn.qiskit_expval(theta, X_test)
+        assert np.allclose(z_fast, z_qiskit, atol=1e-10)
+        qiskit_acc = float(np.mean(((1 + z_qiskit) / 2 > 0.5) == split.y_test))
+        assert qiskit_acc == pytest.approx(entry["test"]["accuracy"])
 
 
 @pytest.mark.parametrize("path", [

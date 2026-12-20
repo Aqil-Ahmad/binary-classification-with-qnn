@@ -43,17 +43,30 @@ class ModelConfig:
 def cnot_pairs(n_qubits: int, pattern: str) -> list[tuple[int, int]]:
     """(control, target) pairs of one entangling block, in execution order.
 
-    CNOTs point towards qubit 0 because only qubit 0 is measured.
+    CNOTs in the linear chain point towards qubit 0 because only qubit 0 is
+    measured. For ``full`` entanglement, placing non-ring chords before the
+    ring covers every unordered qubit pair once while avoiding the GF(2) CNOT
+    cancellation that collapses a strictly upper-triangular CNOT list to a
+    reverse-linear chain.
     """
     if pattern == "none":
         return []
     chain = [(i + 1, i) for i in reversed(range(n_qubits - 1))]
     if pattern == "linear":
         return chain
+    ring = [(0, n_qubits - 1)] + chain
     if pattern == "ring":
-        return [(0, n_qubits - 1)] + chain
+        return ring
     if pattern == "full":
-        return [(j, i) for i in range(n_qubits) for j in range(i + 1, n_qubits)][::-1]
+        if n_qubits == 2:
+            return chain
+        chords = [
+            (j, i)
+            for i in range(n_qubits)
+            for j in range(i + 2, n_qubits)
+            if not (i == 0 and j == n_qubits - 1)
+        ]
+        return chords + ring
     raise ValueError(f"unknown entanglement pattern: {pattern}")
 
 

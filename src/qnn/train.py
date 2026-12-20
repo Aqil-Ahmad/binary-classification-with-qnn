@@ -45,6 +45,7 @@ def adam(model, theta, X, y, X_val, y_val, epochs=EPOCHS, lr=LEARNING_RATE,
 
 
 def initial_theta(cfg: ModelConfig, seed: int, restart: int) -> np.ndarray:
+    """Reproducible uniform initial angles in [-pi, pi] for a (seed, restart) pair."""
     return np.random.default_rng([seed, restart]).uniform(-np.pi, np.pi, cfg.n_params)
 
 

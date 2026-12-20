@@ -20,4 +20,9 @@ def save_json(name: str, data) -> None:
 
 
 def load_json(name: str):
-    return json.loads((RESULTS / name).read_text())
+    path = RESULTS / name
+    if not path.exists():
+        raise SystemExit(
+            f"Missing {path}. Run `uv run python experiments/run_all.py` first to generate all results."
+        )
+    return json.loads(path.read_text())

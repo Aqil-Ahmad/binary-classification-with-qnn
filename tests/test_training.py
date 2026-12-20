@@ -4,7 +4,8 @@ import pytest
 
 from qnn.circuits import ModelConfig
 from qnn.data import N_TEST, N_TRAIN, N_VAL, Scaler, load_split
-from qnn.train import fit, loss_and_grad
+from qnn.metrics import evaluate
+from qnn.train import fit, fit_cobyla, loss_and_grad
 
 
 def test_parameter_shift_matches_finite_differences(model, sample):
@@ -67,3 +68,22 @@ def test_training_improves_and_repeats_exactly():
     assert history[-1] < history[0]
     assert first["theta"] == second["theta"]
     assert first["test"]["accuracy"] > 0.7
+
+
+def test_cobyla_trains_core_model():
+    split = load_split("moons", 0)
+    res = fit_cobyla(ModelConfig(2, 2), split, seed=0, s=np.pi, restarts=1, maxiter=120)
+    assert res["loss_evaluations"] > 0
+    assert res["test"]["accuracy"] > 0.7
+
+
+def test_evaluate_metrics_bounds_and_confusion():
+    y = np.array([0, 0, 1, 1])
+    perfect = evaluate(np.array([0.1, 0.2, 0.8, 0.9]), y)
+    assert perfect["accuracy"] == 1.0
+    assert perfect["f1"] == 1.0
+    assert perfect["roc_auc"] == 1.0
+    assert perfect["confusion"] == [[2, 0], [0, 2]]
+    all_zero = evaluate(np.array([0.1, 0.2, 0.3, 0.4]), y)
+    assert all_zero["accuracy"] == 0.5
+    assert all_zero["precision"] == 0.0 and all_zero["recall"] == 0.0

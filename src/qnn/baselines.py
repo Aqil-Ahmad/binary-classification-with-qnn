@@ -30,6 +30,7 @@ def _candidates(name: str, restarts: int, seed: int):
 
 
 def fit_baseline(name: str, split: Split, seed: int, restarts: int = 3) -> dict:
+    """Fit a classical baseline across both input scales and restarts; select on validation loss."""
     best = None
     for s in SCALES:
         scaler = Scaler.fit(split.X_train, s)
