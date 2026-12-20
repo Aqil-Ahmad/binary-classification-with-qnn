@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quantum Neural Classifier</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='17' fill='%2307090f' stroke='%237f9bff' stroke-width='3'/%3E%3Ccircle cx='20' cy='20' r='6' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#4f9bff"/><stop offset="1" stop-color="#9887ef"/>
+        </linearGradient></defs>
+        <circle cx="20" cy="20" r="18" fill="none" stroke="url(#g)" stroke-width="1.5"/>
+        <ellipse cx="20" cy="20" rx="8" ry="18" fill="none" stroke="url(#g)" stroke-width="1" opacity=".6"/>
+        <line x1="2" y1="20" x2="38" y2="20" stroke="url(#g)" stroke-width="1" opacity=".6"/>
+        <line x1="20" y1="20" x2="30" y2="10" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="30" cy="10" r="3" fill="#fff"/>
+      </svg>
+      <div>
+        <h1>Quantum Neural Classifier</h1>
+        <p>A variational quantum circuit, trained in Qiskit and tested against classical models</p>
+      </div>
+    </div>
+    <div class="segmented" id="datasets" role="group" aria-label="Dataset"></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="card stage">
+        <div class="card-head">
+          <div><h2>Decision surface</h2><p>Click or drag to classify any point</p></div>
+          <div class="legend">
+            <span><i class="dot c0"></i>Class 0</span>
+            <span><i class="dot c1"></i>Class 1</span>
+            <span><i class="ring"></i>Misclassified</span>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="surface" aria-label="Model probability over the input plane"></canvas>
+          <div class="busy" id="busy">simulating…</div>
+        </div>
+        <div class="noise">
+          <div class="noise-head">
+            <div><h2>Noise lab</h2><p id="noise-help">Add hardware-like errors and watch the boundary respond</p></div>
+            <div class="segmented small" id="noise-kinds" role="group" aria-label="Noise type"></div>
+          </div>
+          <div class="noise-controls">
+            <label class="slider">
+              <span>Strength <b id="strength-value">0%</b></span>
+              <input type="range" id="strength" min="0" max="100" value="0" disabled>
+            </label>
+            <label class="switch">
+              <input type="checkbox" id="recalibrate">
+              <i></i><span>Re-tune threshold on validation data</span>
+            </label>
+          </div>
+        </div>
+        <div class="stats">
+          <div><span>Test accuracy</span><strong id="stat-acc">–</strong><em>this run, 200 unseen points</em></div>
+          <div><span>Signal strength</span><strong id="stat-signal">–</strong><em>mean |2p − 1|</em></div>
+          <div><span>Parameters</span><strong id="stat-params">–</strong><em id="stat-params-note">&nbsp;</em></div>
+        </div>
+      </div>
+
+      <aside>
+        <div class="card">
+          <div class="card-head"><div><h2>Model</h2><p>Mean test accuracy over 5 seeds</p></div></div>
+          <div id="models" class="models"></div>
+        </div>
+
+        <div class="card prediction">
+          <div class="card-head"><div><h2>Prediction</h2><p id="point-label">&nbsp;</p></div></div>
+          <div class="verdict">
+            <strong id="prob">–</strong>
+            <div><span id="klass">–</span><em>p(class 1) = (1 + ⟨Z₀⟩) / 2</em></div>
+          </div>
+          <div class="meter"><i id="meter-fill"></i><b id="meter-cut"></b></div>
+          <div class="meter-ends"><span>class 0</span><span id="ideal-note"></span><span>class 1</span></div>
+
+          <div id="measure">
+            <div class="measure-row">
+              <select id="shots" aria-label="Number of shots">
+                <option>64</option><option>256</option><option selected>1024</option><option>8192</option>
+              </select>
+              <button id="run" class="primary">Measure qubit 0</button>
+            </div>
+            <div class="counts">
+              <div><label>read 0 → class 1</label><span class="bar"><i class="c1" id="bar1"></i></span><b id="n1">–</b></div>
+              <div><label>read 1 → class 0</label><span class="bar"><i class="c0" id="bar0"></i></span><b id="n0">–</b></div>
+            </div>
+            <p class="hint">Sampled shot by shot on Qiskit Aer</p>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="card" id="circuit-card">
+      <div class="card-head">
+        <div><h2>Circuit</h2><p id="circuit-note">&nbsp;</p></div>
+        <div class="legend">
+          <span><i class="chip enc"></i>Encodes your point</span>
+          <span><i class="chip train"></i>Trained rotation</span>
+        </div>
+      </div>
+      <div class="scroll"><svg id="circuit" role="img" aria-label="Quantum circuit diagram"></svg></div>
+      <div id="states-wrap">
+        <h3>Ideal output state for this point</h3>
+        <div id="states" class="states"></div>
+      </div>
+    </section>
+
+    <section class="trio">
+      <div class="card">
+        <div class="card-head"><div><h2>Leaderboard</h2><p>Test accuracy, mean ± std</p></div></div>
+        <div id="leaderboard" class="leaderboard"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Noise robustness</h2><p id="robust-note">&nbsp;</p></div></div>
+        <svg id="robust" class="chart"></svg>
+        <div id="robust-legend" class="legend wrap"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Learning curve</h2><p id="curve-note">&nbsp;</p></div></div>
+        <svg id="curve" class="chart"></svg>
+        <div id="curve-legend" class="legend wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>Simulator only, on synthetic 2D data. Circuits this small are easy to simulate classically, so no quantum speed-up is claimed.</footer>
+  <div id="tooltip" class="tooltip"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
